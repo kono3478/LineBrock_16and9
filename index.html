@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>ラインブロックパズル Pro</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&family=Press+Start+2P&display=swap');
+        
+        :root {
+            --bg-color: #020617;
+            --panel-bg: rgba(15, 23, 42, 0.95);
+            --sega-red: #ef4444;
+            --modern-blue: #3b82f6;
+        }
+
+        body {
+            background-color: #000;
+            color: #f8fafc;
+            font-family: 'Inter', sans-serif;
+            touch-action: none;
+            overflow: hidden;
+            user-select: none;
+            height: 100vh;
+            width: 100vw;
+            margin: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* 9:16の固定コンテナ */
+        #app-viewport {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            max-width: calc(100vh * 9 / 16);
+            max-height: calc(100vw * 16 / 9);
+            aspect-ratio: 9 / 16;
+            background-color: var(--bg-color);
+            overflow: hidden;
+            box-shadow: 0 0 50px rgba(0,0,0,0.8);
+            display: flex;
+            flex-direction: column;
+        }
+
+        .retro-text { font-family: 'Press Start 2P', cursive; }
+        
+        canvas {
+            border-radius: 4px;
+            background: #000;
+            display: block;
+            margin: 0 auto;
+        }
+
+        .glass-panel {
+            background: var(--panel-bg);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 8px;
+        }
+
+        #gesture-area {
+            position: absolute;
+            inset: 0;
+            z-index: 5;
+            background: transparent;
+        }
+
+        .ui-layer {
+            position: relative;
+            z-index: 50;
+            pointer-events: none;
+        }
+
+        .ui-layer button, .ui-layer .clickable {
+            pointer-events: auto;
+        }
+
+        .active-btn {
+            transition: transform 0.1s, background-color 0.1s;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .active-btn:active {
+            transform: scale(0.95);
+            background-color: rgba(255, 255, 255, 0.2);
+        }
+
+        .sega-border { border: 2px solid var(--sega-red); box-shadow: 0 0 15px rgba(239, 68, 68, 0.3); }
+        .modern-border { border: 2px solid var(--modern-blue); box-shadow: 0 0 15px rgba(59, 130, 246, 0.3); }
+
+        .side-col {
+            width: 70px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        @media (min-width: 440px) {
+            .side-col { width: 95px; }
+        }
+
+        #main-layout {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-start;
+            padding-top: 20px;
+            padding-bottom: 180px; 
+        }
+
+        #top-preview-area {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin-bottom: 6px;
+            height: 45px;
+        }
+
+        #bottom-controls {
+            position: absolute;
+            bottom: 15px; 
+            left: 0;
+            right: 0;
+            padding: 0 10px;
+            z-index: 60;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="app-viewport">
+        <div id="gesture-area"></div>
+
+        <!-- タイトル画面 -->
+        <div id="title-screen" class="absolute inset-0 z-[100] flex flex-col items-center justify-center bg-slate-950 p-6 text-center">
+            <h1 class="text-white text-3xl mb-2 font-bold tracking-tighter">ラインブロックパズル</h1>
+            <p class="text-blue-500 text-[10px] mb-12 tracking-widest uppercase">Gesture Edition Pro</p>
+            
+            <div class="space-y-4 w-full max-w-xs z-[110] ui-layer">
+                <button onclick="startGame(1)" class="w-full py-5 glass-panel border-red-500/40 text-xs font-bold active-btn text-red-400">
+                    MODE 1: クラシック
+                </button>
+                <button onclick="startGame(2)" class="w-full py-5 glass-panel border-blue-500/40 text-xs font-bold active-btn text-blue-400">
+                    MODE 2: モダン
+                </button>
+            </div>
+            
+            <div class="mt-14 grid grid-cols-2 gap-x-8 gap-y-3 text-[10px] text-slate-500 uppercase font-bold">
+                <p>タップ: 回転</p>
+                <p>フリック: 移動</p>
+                <p>下フリック: 落下</p>
+                <p>ボタン: 下部パネル</p>
+            </div>
+        </div>
+
+        <!-- メインゲーム画面 -->
+        <div id="main-layout" class="hidden ui-layer">
+            <div id="layout-container" class="flex flex-row items-start gap-1 w-full justify-center px-1">
+                
+                <!-- 左パネル -->
+                <div id="left-panel" class="side-col pt-12">
+                    <button onclick="backToMenu()" class="glass-panel py-3 text-[7px] md:text-[8px] text-slate-400 font-bold active-btn uppercase mb-2">
+                        戻る
+                    </button>
+                    <div id="hold-box" class="glass-panel p-1 flex flex-col items-center w-full">
+                        <span class="text-[7px] font-bold text-slate-400 mb-1 uppercase">Hold</span>
+                        <canvas id="hold-canvas" width="60" height="60" style="width: 45px; height: 45px;"></canvas>
+                    </div>
+                </div>
+
+                <!-- 中央盤面 -->
+                <div class="flex flex-col items-center">
+                    <div id="top-preview-area">
+                        <div id="top-next-box" class="glass-panel p-1 flex flex-col items-center w-16">
+                            <span class="text-[7px] font-bold text-slate-500 uppercase">NEXT</span>
+                            <canvas id="top-next-canvas" width="40" height="30"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="relative">
+                        <canvas id="game-canvas"></canvas>
+                        
+                        <div id="game-over-overlay" class="hidden absolute inset-0 bg-black/95 flex flex-col items-center justify-center text-center p-4 rounded z-[60] clickable">
+                            <p class="retro-text text-[10px] mb-8 text-red-500">GAME OVER</p>
+                            <button onclick="resetGameState()" class="w-full py-4 bg-blue-600 rounded text-[10px] font-bold active-btn mb-4">RETRY</button>
+                            <button onclick="backToMenu()" class="w-full py-4 bg-slate-800 rounded text-[10px] font-bold active-btn">TITLE</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 右パネル -->
+                <div id="right-panel" class="side-col pt-12 text-center">
+                    <div class="glass-panel p-1 flex flex-col items-center w-full">
+                        <span class="text-[7px] font-bold text-slate-400 uppercase">Lv</span>
+                        <span id="level-display" class="text-[10px] font-bold text-blue-400">1</span>
+                    </div>
+                    <div class="glass-panel p-1 flex flex-col items-center w-full">
+                        <span class="text-[7px] font-bold text-slate-400 uppercase">Score</span>
+                        <span id="score-display" class="text-[10px] font-bold text-yellow-400">0</span>
+                    </div>
+                    <div class="glass-panel p-1 flex flex-col items-center w-full">
+                        <span class="text-[7px] font-bold text-slate-400 uppercase">Lines</span>
+                        <span id="lines-display" class="text-[10px] font-bold text-emerald-400">0</span>
+                    </div>
+                    <div id="next-box-sidebar" class="glass-panel p-1 flex flex-col items-center w-full">
+                        <span class="text-[7px] font-bold text-slate-400 uppercase">Next</span>
+                        <canvas id="next-canvas" width="60" height="220" style="width: 45px; height: 160px;"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 下部操作パネル -->
+        <div id="bottom-controls" class="hidden ui-layer">
+            <div class="w-full flex flex-col gap-2">
+                <div class="flex justify-center">
+                    <button onpointerdown="handleBtnRotate(event)" class="glass-panel w-full max-w-[160px] py-4 text-xs font-bold active-btn border-white/20">
+                        ROTATE
+                    </button>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onpointerdown="handleBtnMove(event, -1)" class="glass-panel flex-1 py-7 text-2xl font-bold active-btn border-white/10 bg-white/5">
+                        L
+                    </button>
+                    <div class="flex flex-col gap-2 flex-[1.2]">
+                        <div class="flex gap-2">
+                            <button id="keep-btn-ui" onpointerdown="handleBtnHold(event)" class="glass-panel flex-1 py-6 text-[9px] font-bold active-btn border-blue-500/30 text-blue-300">
+                                KEEP
+                            </button>
+                            <button onpointerdown="handleBtnDrop(event)" class="glass-panel flex-1 py-6 text-[9px] font-bold active-btn border-red-500/30 text-red-300">
+                                DROP
+                            </button>
+                        </div>
+                    </div>
+                    <button onpointerdown="handleBtnMove(event, 1)" class="glass-panel flex-1 py-7 text-2xl font-bold active-btn border-white/10 bg-white/5">
+                        R
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const COLS = 10;
+        const ROWS = 20;
+        let blockSize = 24;
+
+        const VIEWPORT = document.getElementById('app-viewport');
+        const CANVAS = document.getElementById('game-canvas');
+        const CTX = CANVAS.getContext('2d');
+        const NEXT_CANVAS = document.getElementById('next-canvas');
+        const NEXT_CTX = NEXT_CANVAS.getContext('2d');
+        const TOP_NEXT_CANVAS = document.getElementById('top-next-canvas');
+        const TOP_NEXT_CTX = TOP_NEXT_CANVAS.getContext('2d');
+        const HOLD_CANVAS = document.getElementById('hold-canvas');
+        const HOLD_CTX = HOLD_CANVAS.getContext('2d');
+
+        const SHAPES = {
+            I: [[0,0,0,0], [1,1,1,1], [0,0,0,0], [0,0,0,0]],
+            J: [[1,0,0], [1,1,1], [0,0,0]],
+            L: [[0,0,1], [1,1,1], [0,0,0]],
+            O: [[1,1], [1,1]],
+            S: [[0,1,1], [1,1,0], [0,0,0]],
+            T: [[0,1,0], [1,1,1], [0,0,0]],
+            Z: [[1,1,0], [0,1,1], [0,0,0]]
+        };
+
+        const COLORS_M1 = { I:'#ff3333', J:'#3333ff', L:'#ffaa00', S:'#00cc00', Z:'#aaff00', T:'#00ffff', O:'#ffffff' };
+        const COLORS_M2 = { I:'#00ffff', J:'#0000ff', L:'#ffaa00', O:'#ffff00', S:'#00ff00', T:'#aa00ff', Z:'#ff0000' };
+
+        let currentMode = 1;
+        let board = [];
+        let score = 0;
+        let level = 1;
+        let totalLines = 0;
+        let gameOver = false;
+        let currentPiece = null;
+        let nextPieces = [];
+        let bag = [];
+        let holdPiece = null;
+        let canHold = true;
+        let dropCounter = 0;
+        let dropInterval = 1000;
+        let initialInterval = 1000;
+        let lastTime = 0;
+        let clearingLines = [];
+        let clearAnimTimer = 0;
+
+        let touchStartX = 0, touchStartY = 0, lastTouchX = 0, lastTouchY = 0;
+        let touchStartTime = 0;
+        let isSwiping = false;
+        const MOVE_THRESHOLD = 20;
+        const HARD_DROP_THRESHOLD = 90;
+
+        function initGestures() {
+            const area = document.getElementById('gesture-area');
+            area.addEventListener('touchstart', e => {
+                if (gameOver || clearAnimTimer > 0) return;
+                const touch = e.touches[0];
+                touchStartX = lastTouchX = touch.clientX;
+                touchStartY = lastTouchY = touch.clientY;
+                touchStartTime = Date.now();
+                isSwiping = false;
+            }, {passive: false});
+
+            area.addEventListener('touchmove', e => {
+                if (gameOver || !currentPiece || clearAnimTimer > 0) return;
+                e.preventDefault();
+                const touch = e.touches[0];
+                const dx = touch.clientX - lastTouchX;
+                const dy = touch.clientY - lastTouchY;
+
+                if (Math.abs(dx) > MOVE_THRESHOLD) {
+                    movePiece(dx > 0 ? 1 : -1);
+                    lastTouchX = touch.clientX;
+                    isSwiping = true;
+                }
+                if (dy > MOVE_THRESHOLD) {
+                    playerDrop();
+                    lastTouchY = touch.clientY;
+                    isSwiping = true;
+                }
+            }, {passive: false});
+
+            area.addEventListener('touchend', e => {
+                if (gameOver || clearAnimTimer > 0) return;
+                const touch = e.changedTouches[0];
+                const dx = touch.clientX - touchStartX;
+                const dy = touch.clientY - touchStartY;
+                const dt = Date.now() - touchStartTime;
+                const dist = Math.sqrt(dx*dx + dy*dy);
+
+                if (!isSwiping && dist < 15 && dt < 250) {
+                    playerRotate();
+                } 
+                else if (dy > HARD_DROP_THRESHOLD && Math.abs(dx) < 60) {
+                    playerHardDrop();
+                }
+            }, {passive: false});
+        }
+
+        function handleBtnMove(e, dir) { e.stopPropagation(); if (!gameOver && currentPiece && !clearAnimTimer) movePiece(dir); }
+        function handleBtnRotate(e) { e.stopPropagation(); if (!gameOver && currentPiece && !clearAnimTimer) playerRotate(); }
+        function handleBtnHold(e) { e.stopPropagation(); if (!gameOver && currentPiece && !clearAnimTimer) playerHold(); }
+        function handleBtnDrop(e) { e.stopPropagation(); if (!gameOver && currentPiece && !clearAnimTimer) playerHardDrop(); }
+
+        function resizeCanvas() {
+            const vH = VIEWPORT.clientHeight;
+            const vW = VIEWPORT.clientWidth;
+            
+            // 縦幅の約60%を目標に盤面をリサイズ。ただし横幅も考慮。
+            let bs = Math.floor((vH * 0.60) / ROWS);
+            
+            // サイドパネルを含めた横幅チェック
+            const sideW = vW < 440 ? 70 : 95;
+            const maxW = vW - (sideW * 2) - 20;
+            const bsByWidth = Math.floor(maxW / COLS);
+            
+            blockSize = Math.min(bs, bsByWidth);
+            
+            CANVAS.width = blockSize * COLS;
+            CANVAS.height = blockSize * ROWS;
+        }
+
+        function createBoard() { return Array.from({length: ROWS}, () => Array(COLS).fill(0)); }
+
+        function refillBag() {
+            const t = ['I', 'J', 'L', 'O', 'S', 'T', 'Z'];
+            bag = [...bag, ...t.sort(() => Math.random() - 0.5)];
+        }
+
+        function getNextType() {
+            if (currentMode === 1) {
+                const t = ['I', 'J', 'L', 'O', 'S', 'T', 'Z'];
+                return t[Math.floor(Math.random() * t.length)];
+            } else {
+                if (bag.length <= 7) refillBag();
+                return bag.shift();
+            }
+        }
+
+        function spawnPiece() {
+            const type = nextPieces.shift();
+            nextPieces.push(getNextType());
+            currentPiece = {
+                type: type, shape: SHAPES[type],
+                pos: {x: Math.floor(COLS / 2) - Math.floor(SHAPES[type][0].length / 2), y: 0},
+                color: currentMode === 1 ? COLORS_M1[type] : COLORS_M2[type]
+            };
+
+            if (collide(board, currentPiece)) {
+                gameOver = true;
+                draw();
+                setTimeout(() => { document.getElementById('game-over-overlay').classList.remove('hidden'); }, 1000);
+                return;
+            }
+            canHold = true;
+        }
+
+        function collide(b, p) {
+            const [m, o] = [p.shape, p.pos];
+            for (let y = 0; y < m.length; ++y) {
+                for (let x = 0; x < m[y].length; ++x) {
+                    if (m[y][x] !== 0 && (b[y + o.y] === undefined || b[y + o.y][x + o.x] === undefined || b[y + o.y][x + o.x] !== 0)) return true;
+                }
+            }
+            return false;
+        }
+
+        function movePiece(dir) {
+            currentPiece.pos.x += dir;
+            if (collide(board, currentPiece)) currentPiece.pos.x -= dir;
+        }
+
+        function playerRotate() {
+            const pos = currentPiece.pos.x;
+            let offset = 1;
+            const old = currentPiece.shape.map(row => [...row]);
+            const m = currentPiece.shape;
+            for (let y = 0; y < m.length; ++y) {
+                for (let x = 0; x < y; ++x) [m[x][y], m[y][x]] = [m[y][x], m[x][y]];
+            }
+            m.forEach(row => row.reverse());
+            while (collide(board, currentPiece)) {
+                currentPiece.pos.x += offset;
+                offset = -(offset + (offset > 0 ? 1 : -1));
+                if (offset > m[0].length) {
+                    currentPiece.shape = old;
+                    currentPiece.pos.x = pos;
+                    return;
+                }
+            }
+        }
+
+        function playerDrop() {
+            currentPiece.pos.y++;
+            if (collide(board, currentPiece)) {
+                currentPiece.pos.y--;
+                lockPiece();
+            }
+            dropCounter = 0;
+        }
+
+        function playerHardDrop() {
+            while (!collide(board, currentPiece)) currentPiece.pos.y++;
+            currentPiece.pos.y--;
+            lockPiece();
+        }
+
+        function lockPiece() {
+            currentPiece.shape.forEach((row, y) => {
+                row.forEach((v, x) => {
+                    if (v !== 0) board[y + currentPiece.pos.y][x + currentPiece.pos.x] = currentPiece.color;
+                });
+            });
+            checkLineClear();
+        }
+
+        function checkLineClear() {
+            clearingLines = [];
+            for (let y = ROWS - 1; y >= 0; y--) {
+                if (board[y].every(cell => cell !== 0)) clearingLines.push(y);
+            }
+            if (clearingLines.length > 0) {
+                clearAnimTimer = 12;
+            } else {
+                spawnPiece();
+            }
+        }
+
+        function performLineClear() {
+            const linesCleared = clearingLines.length;
+            totalLines += linesCleared;
+            clearingLines.sort((a,b) => a-b).forEach(y => {
+                board.splice(y, 1);
+                board.unshift(Array(COLS).fill(0));
+            });
+            score += [0, 100, 300, 500, 1200][linesCleared];
+            updateDifficulty();
+            updateStatsUI();
+            clearingLines = [];
+            spawnPiece();
+        }
+
+        function updateDifficulty() {
+            level = Math.floor(score / 500) + 1;
+            const decay = Math.pow(0.92, level - 1);
+            dropInterval = Math.max(120, initialInterval * decay);
+        }
+
+        function updateStatsUI() {
+            document.getElementById('score-display').innerText = score;
+            document.getElementById('level-display').innerText = level;
+            document.getElementById('lines-display').innerText = totalLines;
+        }
+
+        function playerHold() {
+            if (!canHold || currentMode === 1 || clearAnimTimer > 0) return;
+            const curType = currentPiece.type;
+            if (holdPiece === null) {
+                holdPiece = curType;
+                spawnPiece();
+            } else {
+                const prev = holdPiece;
+                holdPiece = curType;
+                currentPiece = {
+                    type: prev, shape: SHAPES[prev],
+                    pos: {x: Math.floor(COLS/2)-Math.floor(SHAPES[prev][0].length/2), y: 0},
+                    color: COLORS_M2[prev]
+                };
+            }
+            canHold = false;
+        }
+
+        function drawBlock(ctx, x, y, color, size, isEffect = false) {
+            ctx.fillStyle = isEffect ? '#ffffff' : color;
+            ctx.fillRect(x * size, y * size, size, size);
+            ctx.strokeStyle = isEffect ? '#ffffff' : 'rgba(0,0,0,0.5)';
+            ctx.strokeRect(x * size, y * size, size, size);
+            if (!isEffect) {
+                ctx.fillStyle = 'rgba(255,255,255,0.2)';
+                ctx.fillRect(x * size, y * size, size, size / 4);
+            }
+        }
+
+        function draw() {
+            CTX.clearRect(0, 0, CANVAS.width, CANVAS.height);
+            CTX.strokeStyle = 'rgba(255,255,255,0.05)';
+            for(let i=0; i<=COLS; i++) { CTX.beginPath(); CTX.moveTo(i*blockSize, 0); CTX.lineTo(i*blockSize, CANVAS.height); CTX.stroke(); }
+            for(let i=0; i<=ROWS; i++) { CTX.beginPath(); CTX.moveTo(0, i*blockSize); CTX.lineTo(CANVAS.width, i*blockSize); CTX.stroke(); }
+
+            board.forEach((row, y) => {
+                const isClearing = clearingLines.includes(y);
+                row.forEach((v, x) => {
+                    if (v !== 0) drawBlock(CTX, x, y, v, blockSize, isClearing && clearAnimTimer % 4 < 2);
+                });
+            });
+
+            if (currentPiece && clearAnimTimer === 0) {
+                currentPiece.shape.forEach((row, y) => {
+                    row.forEach((v, x) => {
+                        if (v !== 0) drawBlock(CTX, x + currentPiece.pos.x, y + currentPiece.pos.y, currentPiece.color, blockSize);
+                    });
+                });
+            }
+
+            TOP_NEXT_CTX.clearRect(0, 0, TOP_NEXT_CANVAS.width, TOP_NEXT_CANVAS.height);
+            if (currentMode === 1 && nextPieces.length > 0) {
+                const t = nextPieces[0];
+                const sh = SHAPES[t];
+                const bs = 7;
+                const ox = (TOP_NEXT_CANVAS.width/bs - sh[0].length)/2;
+                const oy = (TOP_NEXT_CANVAS.height/bs - sh.length)/2;
+                sh.forEach((row, y) => { row.forEach((v, x) => { if(v!==0) drawBlock(TOP_NEXT_CTX, x+ox, y+oy, COLORS_M1[t], bs); }); });
+            }
+
+            if (currentMode === 2) {
+                NEXT_CTX.clearRect(0, 0, NEXT_CANVAS.width, NEXT_CANVAS.height);
+                const bsS = 10;
+                nextPieces.slice(0, 5).forEach((t, i) => {
+                    const sh = SHAPES[t];
+                    const ox = (NEXT_CANVAS.width/bsS - sh[0].length)/2;
+                    const sy = NEXT_CANVAS.height/5/bsS;
+                    const oy = (i * sy) + (sy - sh.length)/2;
+                    sh.forEach((row, y) => { row.forEach((v, x) => { if(v!==0) drawBlock(NEXT_CTX, x+ox, y+oy, COLORS_M2[t], bsS); }); });
+                });
+
+                HOLD_CTX.clearRect(0, 0, HOLD_CANVAS.width, HOLD_CANVAS.height);
+                if (holdPiece) {
+                    const sh = SHAPES[holdPiece];
+                    const bsH = 10;
+                    const ox = (HOLD_CANVAS.width/bsH - sh[0].length)/2;
+                    const oy = (HOLD_CANVAS.height/bsH - sh.length)/2;
+                    sh.forEach((row, y) => { row.forEach((v, x) => { if(v!==0) drawBlock(HOLD_CTX, x+ox, y+oy, COLORS_M2[holdPiece], bsH); }); });
+                }
+            }
+        }
+
+        function update(time = 0) {
+            if (gameOver) { draw(); return; }
+            const dt = time - lastTime;
+            lastTime = time;
+            if (clearAnimTimer > 0) {
+                clearAnimTimer--;
+                if (clearAnimTimer === 0) performLineClear();
+            } else {
+                dropCounter += dt;
+                if (dropCounter > dropInterval) playerDrop();
+            }
+            draw();
+            requestAnimationFrame(update);
+        }
+
+        function startGame(mode) {
+            currentMode = mode;
+            document.getElementById('title-screen').classList.add('hidden');
+            document.getElementById('main-layout').classList.remove('hidden');
+            document.getElementById('bottom-controls').classList.remove('hidden');
+            
+            const cv = document.getElementById('game-canvas');
+            cv.className = mode === 1 ? 'sega-border' : 'modern-border';
+
+            const holdBox = document.getElementById('hold-box');
+            const nextBoxSidebar = document.getElementById('next-box-sidebar');
+            const topNextBox = document.getElementById('top-next-box');
+            const keepBtn = document.getElementById('keep-btn-ui');
+
+            if (mode === 2) {
+                holdBox.classList.remove('hidden');
+                nextBoxSidebar.classList.remove('hidden');
+                topNextBox.classList.add('hidden');
+                keepBtn.classList.remove('hidden');
+                initialInterval = 850;
+            } else {
+                holdBox.classList.add('hidden');
+                nextBoxSidebar.classList.add('hidden');
+                topNextBox.classList.remove('hidden');
+                keepBtn.classList.add('hidden');
+                initialInterval = 650;
+            }
+            
+            dropInterval = initialInterval;
+            resizeCanvas();
+            initGestures();
+            resetGameState();
+        }
+
+        function resetGameState() {
+            board = createBoard();
+            score = 0; level = 1; totalLines = 0;
+            updateDifficulty(); updateStatsUI();
+            gameOver = false; holdPiece = null;
+            bag = []; nextPieces = [];
+            for(let i=0; i<6; i++) nextPieces.push(getNextType());
+            spawnPiece();
+            document.getElementById('game-over-overlay').classList.add('hidden');
+            lastTime = performance.now();
+            update();
+        }
+
+        function backToMenu() { window.location.reload(); }
+
+        window.addEventListener('resize', () => { resizeCanvas(); draw(); });
+
+        window.addEventListener('keydown', e => {
+            if (gameOver || clearAnimTimer > 0) return;
+            if (e.key === 'ArrowLeft') movePiece(-1);
+            if (e.key === 'ArrowRight') movePiece(1);
+            if (e.key === 'ArrowDown') playerDrop();
+            if (e.key === 'ArrowUp') playerRotate();
+            if (e.key === ' ') playerHardDrop();
+            if (e.key === 'Shift') playerHold();
+        });
+    </script>
+</body>
+</html>
